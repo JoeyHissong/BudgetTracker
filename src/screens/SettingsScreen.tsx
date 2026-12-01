@@ -27,7 +27,6 @@ import {
   canScheduleExactReminders,
   openExactAlarmSettings,
   requestNotificationPermission,
-  sendTestReminder,
 } from '../notifications/billReminders';
 import {
   exportBackupToFile,
@@ -97,39 +96,25 @@ const SettingsScreen: React.FC<Props> = ({
 
   const { width: screenWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const drawerWidth = Math.min(320, screenWidth * 0.82);
   const [isRendered, setIsRendered] = useState(visible);
-  const translateX = useRef(new Animated.Value(visible ? 0 : -drawerWidth)).current;
-  const backdropOpacity = useRef(new Animated.Value(visible ? 1 : 0)).current;
+  // Slides in from the right edge like a pushed screen, rather than a
+  // narrow drawer, and covers the full width.
+  const translateX = useRef(new Animated.Value(visible ? 0 : screenWidth)).current;
 
   useEffect(() => {
     if (visible) {
       setIsRendered(true);
-      Animated.parallel([
-        Animated.timing(translateX, {
-          toValue: 0,
-          duration: 250,
-          useNativeDriver: true,
-        }),
-        Animated.timing(backdropOpacity, {
-          toValue: 1,
-          duration: 250,
-          useNativeDriver: true,
-        }),
-      ]).start();
+      Animated.timing(translateX, {
+        toValue: 0,
+        duration: 250,
+        useNativeDriver: true,
+      }).start();
     } else {
-      Animated.parallel([
-        Animated.timing(translateX, {
-          toValue: -drawerWidth,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-        Animated.timing(backdropOpacity, {
-          toValue: 0,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-      ]).start(({ finished }) => {
+      Animated.timing(translateX, {
+        toValue: screenWidth,
+        duration: 200,
+        useNativeDriver: true,
+      }).start(({ finished }) => {
         if (finished) {
           setIsRendered(false);
         }
@@ -137,7 +122,7 @@ const SettingsScreen: React.FC<Props> = ({
     }
     // Only the open/close transition should re-trigger this animation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible]);
+  }, [visible, screenWidth]);
 
   const handleExport = async () => {
     setIsExporting(true);
@@ -236,18 +221,6 @@ const SettingsScreen: React.FC<Props> = ({
     }
   };
 
-  const handleSendTestReminder = async () => {
-    const granted = await requestNotificationPermission();
-    if (!granted) {
-      Alert.alert(
-        'Notifications blocked',
-        'Enable notifications for Budget Planner in your device settings to see a reminder.',
-      );
-      return;
-    }
-    await sendTestReminder();
-  };
-
   useEffect(() => {
     if (visible) {
       setStartDateInput(budgetStartDate);
@@ -293,16 +266,22 @@ const SettingsScreen: React.FC<Props> = ({
   }
 
   return (
-    <View style={styles.backdrop} pointerEvents={visible ? 'auto' : 'none'}>
-      <Animated.View style={[styles.backdropOverlay, { opacity: backdropOpacity }]}>
-        <Pressable style={styles.backdropTouchable} onPress={onClose} />
-      </Animated.View>
-      <Animated.View
-        style={[
-          styles.drawer,
-          { width: drawerWidth, transform: [{ translateX }] },
-        ]}
-      >
+    <View style={styles.screen} pointerEvents={visible ? 'auto' : 'none'}>
+      <Animated.View style={[styles.page, { transform: [{ translateX }] }]}>
+        <View style={styles.navBar}>
+          <Pressable
+            style={styles.backButton}
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            hitSlop={8}
+          >
+            <Text style={styles.backChevron}>‹</Text>
+            <Text style={styles.backLabel}>Back</Text>
+          </Pressable>
+          <Text style={styles.navTitle}>Settings</Text>
+          <View style={styles.navBarSpacer} />
+        </View>
         <ScrollView
           style={styles.sheet}
           contentContainerStyle={[
@@ -311,18 +290,6 @@ const SettingsScreen: React.FC<Props> = ({
           ]}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.titleRow}>
-            <Text style={styles.title}>Settings</Text>
-            <Pressable
-              onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel="Close settings"
-              hitSlop={8}
-            >
-              <Text style={styles.closeText}>Done</Text>
-            </Pressable>
-          </View>
-
           <Text style={styles.fieldLabel}>General</Text>
           <Pressable
             style={styles.linkRow}
@@ -434,15 +401,6 @@ const SettingsScreen: React.FC<Props> = ({
               })}
             </View>
           )}
-          <Pressable
-            style={[styles.linkRow, styles.sectionSpacing]}
-            onPress={handleSendTestReminder}
-            accessibilityRole="button"
-            accessibilityLabel="Send a test bill reminder notification"
-          >
-            <Text style={styles.linkRowLabel}>Send test reminder</Text>
-            <Text style={styles.chevron}>›</Text>
-          </Pressable>
 
           <Text style={[styles.fieldLabel, styles.sectionSpacing]}>
             Budget
@@ -555,7 +513,7 @@ const SettingsScreen: React.FC<Props> = ({
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    backdrop: {
+    screen: {
       position: 'absolute',
       top: 0,
       left: 0,
@@ -563,54 +521,54 @@ const createStyles = (colors: ThemeColors) =>
       bottom: 0,
       zIndex: 10,
     },
-    backdropOverlay: {
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      backgroundColor: colors.backdrop,
-    },
-    backdropTouchable: {
+    page: {
       flex: 1,
+      backgroundColor: colors.background,
     },
-    drawer: {
-      position: 'absolute',
-      top: 0,
-      bottom: 0,
-      left: 0,
+    navBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
       backgroundColor: colors.surface,
-      borderTopRightRadius: 24,
-      borderBottomRightRadius: 24,
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.2,
-      shadowRadius: 16,
-      shadowOffset: { width: 6, height: 0 },
-      elevation: 10,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+      paddingBottom: 10,
+    },
+    backButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minWidth: 70,
+      paddingVertical: 8,
+      paddingLeft: 8,
+    },
+    backChevron: {
+      fontSize: 26,
+      fontWeight: '600',
+      color: colors.accent,
+      marginRight: 2,
+      marginTop: -2,
+    },
+    backLabel: {
+      fontSize: 16,
+      fontWeight: '500',
+      color: colors.accent,
+    },
+    navTitle: {
+      flex: 1,
+      fontSize: 17,
+      fontWeight: '700',
+      color: colors.text,
+      textAlign: 'center',
+    },
+    navBarSpacer: {
+      minWidth: 70,
     },
     sheet: {
       flex: 1,
     },
     sheetContent: {
       padding: 20,
-      paddingTop: 24,
+      paddingTop: 16,
       paddingBottom: 32,
-    },
-    titleRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      marginBottom: 16,
-    },
-    title: {
-      fontSize: 20,
-      fontWeight: '700',
-      color: colors.text,
-    },
-    closeText: {
-      fontSize: 15,
-      fontWeight: '600',
-      color: colors.accent,
     },
     fieldLabel: {
       fontSize: 13,

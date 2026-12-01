@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo } from 'react';
 import {
   BackHandler,
+  Keyboard,
   Pressable,
   StyleSheet,
   Text,
@@ -40,6 +41,16 @@ const DayOfMonthPickerModal: React.FC<Props> = ({
     });
     return () => subscription.remove();
   }, [visible, onClose]);
+
+  // If a text field behind this sheet (e.g. the amount input) was still
+  // focused when it opened, the keyboard stays up and can sit on top of
+  // this sheet's backdrop, swallowing the tap that's meant to dismiss it.
+  // Dismissing here guarantees the backdrop is always tappable.
+  useEffect(() => {
+    if (visible) {
+      Keyboard.dismiss();
+    }
+  }, [visible]);
 
   const rows = useMemo(() => {
     const cells: (number | null)[] = [...DAYS];

@@ -1,6 +1,7 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import {
   BackHandler,
+  Keyboard,
   Pressable,
   StyleSheet,
   Text,
@@ -59,6 +60,16 @@ const CalendarPickerModal: React.FC<Props> = ({ visible, value, onClose, onSelec
     });
     return () => subscription.remove();
   }, [visible, onClose]);
+
+  // If a text field behind this sheet was still focused when it opened,
+  // the keyboard stays up and can sit on top of this sheet's backdrop,
+  // swallowing the tap that's meant to dismiss it. Dismissing here
+  // guarantees the backdrop is always tappable.
+  useEffect(() => {
+    if (visible) {
+      Keyboard.dismiss();
+    }
+  }, [visible]);
 
   const today = useMemo(() => toStartOfDay(new Date()), []);
 

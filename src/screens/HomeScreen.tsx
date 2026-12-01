@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MonthHeader from '../components/MonthHeader';
 import SummaryCard from '../components/SummaryCard';
 import BillListItem from '../components/BillListItem';
@@ -18,6 +19,7 @@ import { useTheme } from '../contexts/ThemeContext';
 const HomeScreen: React.FC = () => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const insets = useSafeAreaInsets();
   const [selectedMonth, setSelectedMonth] = useState(new Date());
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [editingBill, setEditingBill] = useState<BillWithStatus | null>(null);
@@ -88,19 +90,6 @@ const HomeScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
-      <View style={styles.topBar}>
-        <Pressable
-          style={styles.menuButton}
-          onPress={() => setIsSettingsVisible(true)}
-          accessibilityRole="button"
-          accessibilityLabel="Open settings"
-          hitSlop={8}
-        >
-          <View style={styles.hamburgerBar} />
-          <View style={[styles.hamburgerBar, styles.hamburgerBarMiddle]} />
-          <View style={styles.hamburgerBar} />
-        </Pressable>
-      </View>
       <MonthHeader
         month={selectedMonth}
         onPrevMonth={() => setSelectedMonth(prev => addMonths(prev, -1))}
@@ -153,14 +142,26 @@ const HomeScreen: React.FC = () => {
         />
       )}
 
-      <Pressable
-        style={styles.fab}
-        onPress={handleFabPress}
-        accessibilityRole="button"
-        accessibilityLabel={paySchedule ? 'Add recurring bill' : 'Add pay schedule or bill'}
-      >
-        <Text style={styles.fabIcon}>+</Text>
-      </Pressable>
+      <View style={[styles.dock, { bottom: 16 + insets.bottom }]}>
+        <Pressable
+          style={styles.dockButton}
+          onPress={() => setIsSettingsVisible(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Open settings"
+        >
+          <Text style={styles.dockIcon}>⚙️</Text>
+          <Text style={styles.dockLabel}>Settings</Text>
+        </Pressable>
+        <Pressable
+          style={[styles.dockButton, styles.dockButtonPrimary]}
+          onPress={handleFabPress}
+          accessibilityRole="button"
+          accessibilityLabel={paySchedule ? 'Add recurring bill' : 'Add pay schedule or bill'}
+        >
+          <Text style={styles.dockIconPrimary}>+</Text>
+          <Text style={styles.dockLabelPrimary}>Add</Text>
+        </Pressable>
+      </View>
 
       {isAddChoiceVisible && (
         <View style={styles.choiceBackdrop}>
@@ -247,30 +248,8 @@ const createStyles = (colors: ThemeColors) =>
       flex: 1,
       backgroundColor: colors.background,
     },
-    topBar: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'flex-start',
-      paddingHorizontal: 12,
-      paddingTop: 4,
-    },
-    menuButton: {
-      width: 36,
-      height: 36,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    hamburgerBar: {
-      width: 20,
-      height: 2,
-      borderRadius: 1,
-      backgroundColor: colors.text,
-    },
-    hamburgerBarMiddle: {
-      marginVertical: 4,
-    },
     listContent: {
-      paddingBottom: 100,
+      paddingBottom: 120,
     },
     emptyState: {
       flex: 1,
@@ -294,27 +273,50 @@ const createStyles = (colors: ThemeColors) =>
       marginTop: 4,
       textAlign: 'center',
     },
-    fab: {
+    dock: {
       position: 'absolute',
+      left: 20,
       right: 20,
-      bottom: 28,
-      width: 56,
-      height: 56,
-      borderRadius: 28,
-      backgroundColor: colors.text,
-      alignItems: 'center',
-      justifyContent: 'center',
+      flexDirection: 'row',
+      backgroundColor: colors.surface,
+      borderRadius: 20,
+      padding: 6,
+      gap: 6,
       elevation: 4,
       shadowColor: colors.shadow,
       shadowOpacity: 0.2,
       shadowRadius: 6,
       shadowOffset: { width: 0, height: 3 },
     },
-    fabIcon: {
+    dockButton: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 10,
+      borderRadius: 14,
+    },
+    dockIcon: {
+      fontSize: 18,
+    },
+    dockLabel: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.textMuted,
+      marginTop: 2,
+    },
+    dockButtonPrimary: {
+      backgroundColor: colors.text,
+    },
+    dockIconPrimary: {
+      fontSize: 18,
+      fontWeight: '700',
       color: colors.background,
-      fontSize: 30,
-      fontWeight: '400',
-      marginTop: -2,
+    },
+    dockLabelPrimary: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.background,
+      marginTop: 2,
     },
     choiceBackdrop: {
       position: 'absolute',
