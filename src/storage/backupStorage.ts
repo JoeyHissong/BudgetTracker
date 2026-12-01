@@ -4,6 +4,7 @@ import {
   PayFrequency,
   PaymentRecord,
   PaySchedule,
+  SplitFrequency,
 } from '../types';
 import { ThemePreference } from '../constants/theme';
 import {
@@ -111,6 +112,11 @@ const isBillCategory = (value: unknown): value is BillCategory =>
 const isPayFrequency = (value: unknown): value is PayFrequency =>
   typeof value === 'string' && (PAY_FREQUENCIES as string[]).includes(value);
 
+const SPLIT_FREQUENCIES: SplitFrequency[] = ['weekly', 'biweekly'];
+
+const isSplitFrequency = (value: unknown): value is SplitFrequency =>
+  typeof value === 'string' && (SPLIT_FREQUENCIES as string[]).includes(value);
+
 const isThemePreference = (value: unknown): value is ThemePreference =>
   value === 'system' || value === 'light' || value === 'dark';
 
@@ -162,9 +168,14 @@ const isBill = (value: unknown): value is Bill => {
       isNonNegativeFiniteNumber(bill.remainingBalance)) &&
     (bill.minimumPayment === undefined ||
       isNonNegativeFiniteNumber(bill.minimumPayment)) &&
-    (bill.lender === undefined || typeof bill.lender === 'string')
+    (bill.lender === undefined || typeof bill.lender === 'string') &&
+    (bill.splitFrequency === undefined || isSplitFrequency(bill.splitFrequency))
   );
 };
+
+/** A whole number zero or greater, e.g. an installment index. */
+const isNonNegativeInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
 
 const isPaymentRecord = (value: unknown): value is PaymentRecord => {
   if (!value || typeof value !== 'object') {
@@ -172,7 +183,10 @@ const isPaymentRecord = (value: unknown): value is PaymentRecord => {
   }
   const payment = value as Record<string, unknown>;
   return (
-    typeof payment.billId === 'string' && typeof payment.monthKey === 'string'
+    typeof payment.billId === 'string' &&
+    typeof payment.monthKey === 'string' &&
+    (payment.installmentIndex === undefined ||
+      isNonNegativeInteger(payment.installmentIndex))
   );
 };
 

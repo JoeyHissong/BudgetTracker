@@ -1,15 +1,15 @@
 import { useMemo } from 'react';
-import { BillWithStatus, useBills } from './useBills';
+import { BillInstallmentWithStatus, useBills } from './useBills';
 import { usePaySchedule } from './usePaySchedule';
 import { useCurrency } from '../contexts/CurrencyContext';
-import { addMonths, clampDueDay, getMonthKey, parseISODate } from '../utils/date';
+import { addMonths, getMonthKey, parseISODate } from '../utils/date';
 
 export type TimelineItem =
   | {
       type: 'bill';
       id: string;
       day: number;
-      bill: BillWithStatus;
+      installment: BillInstallmentWithStatus;
     }
   | {
       type: 'payday';
@@ -61,11 +61,11 @@ export const useTimeline = (selectedMonth: Date) => {
     : 0;
 
   const timeline: TimelineItem[] = useMemo(() => {
-    const billItems: TimelineItem[] = billsHook.billsForMonth.map(bill => ({
+    const billItems: TimelineItem[] = billsHook.installmentsForMonth.map(installment => ({
       type: 'bill',
-      id: `bill-${bill.id}`,
-      day: clampDueDay(selectedMonth, bill.dueDay),
-      bill,
+      id: `bill-${installment.id}`,
+      day: installment.dueDay,
+      installment,
     }));
 
     const paydayDays = payScheduleHook.paydaysForMonth
@@ -76,12 +76,9 @@ export const useTimeline = (selectedMonth: Date) => {
     const paydayItems: TimelineItem[] = payScheduleHook.paydaysForMonth.map(payday => {
       const day = Number(payday.isoDate.slice(8, 10));
       const nextPaydayDay = paydayDays.find(d => d > day) ?? Infinity;
-      const coveredAmount = billsHook.billsForMonth
-        .filter(bill => {
-          const billDay = clampDueDay(selectedMonth, bill.dueDay);
-          return billDay >= day && billDay < nextPaydayDay;
-        })
-        .reduce((sum, bill) => sum + bill.amount, 0);
+      const coveredAmount = billsHook.installmentsForMonth
+        .filter(installment => installment.dueDay >= day && installment.dueDay < nextPaydayDay)
+        .reduce((sum, installment) => sum + installment.amount, 0);
 
       return {
         type: 'payday',
@@ -97,9 +94,9 @@ export const useTimeline = (selectedMonth: Date) => {
     if (carryIn > 0) {
       // Leftover from last month funds bills due before this month's first
       // payday (or the whole month, if there's no payday at all).
-      const coveredAmount = billsHook.billsForMonth
-        .filter(bill => clampDueDay(selectedMonth, bill.dueDay) < firstPaydayDay)
-        .reduce((sum, bill) => sum + bill.amount, 0);
+      const coveredAmount = billsHook.installmentsForMonth
+        .filter(installment => installment.dueDay < firstPaydayDay)
+        .reduce((sum, installment) => sum + installment.amount, 0);
 
       carryoverItems.push({
         type: 'carryover',
@@ -124,15 +121,16 @@ export const useTimeline = (selectedMonth: Date) => {
       return aIsIncome ? -1 : 1;
     });
   }, [
-    billsHook.billsForMonth,
+    billsHook.installmentsForMonth,
     payScheduleHook.paydaysForMonth,
-    selectedMonth,
     carryIn,
   ]);
 
   return {
     isLoading: billsHook.isLoading || payScheduleHook.isLoading,
     timeline,
+    /** The deduped list of bills due this month, one entry per bill regardless of any split installments. */
+    billsForMonth: billsHook.billsForMonth,
     totalDue: billsHook.totalDue,
     totalPaid: billsHook.totalPaid,
     // "Remaining" is strictly what's left to pay on this month's bills.

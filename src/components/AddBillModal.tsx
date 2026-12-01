@@ -10,14 +10,27 @@ import {
   View,
 } from 'react-native';
 import { CATEGORIES } from '../constants/categories';
-import { BillCategory } from '../types';
+import { BillCategory, SplitFrequency } from '../types';
 import { NewBillInput, BillWithStatus } from '../hooks/useBills';
 import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import { ThemeColors } from '../constants/theme';
 import { useTheme } from '../contexts/ThemeContext';
 import { useCurrency } from '../contexts/CurrencyContext';
-import { estimateLoanPayoff, formatMonthsRemaining } from '../utils/loan';
+import {
+  compareSplitPayoff,
+  estimateLoanPayoff,
+  formatMonthsRemaining,
+  formatMonthsSaved,
+} from '../utils/loan';
+import { getBillInstallments } from '../utils/installments';
+import { formatShortDate, toISODate } from '../utils/date';
 import DayOfMonthPickerModal from './DayOfMonthPickerModal';
+
+const SPLIT_OPTIONS: { label: string; value: SplitFrequency | null }[] = [
+  { label: 'Monthly', value: null },
+  { label: 'Weekly', value: 'weekly' },
+  { label: 'Biweekly', value: 'biweekly' },
+];
 
 interface Props {
   visible: boolean;
@@ -47,6 +60,7 @@ const AddBillModal: React.FC<Props> = ({
   const [remainingBalance, setRemainingBalance] = useState('');
   const [minimumPayment, setMinimumPayment] = useState('');
   const [lender, setLender] = useState('');
+  const [splitFrequency, setSplitFrequency] = useState<SplitFrequency | null>(null);
   const [error, setError] = useState('');
   const [isDayPickerVisible, setIsDayPickerVisible] = useState(false);
   const keyboardHeight = useKeyboardHeight();
@@ -65,6 +79,53 @@ const AddBillModal: React.FC<Props> = ({
     }
     return estimateLoanPayoff(balance, payment, rate);
   }, [isLoan, remainingBalance, minimumPayment, amount, interestRate]);
+
+  const splitComparison = useMemo(() => {
+    if (!isLoan || !splitFrequency) {
+      return null;
+    }
+    const balance = Number(remainingBalance);
+    const payment = Number(minimumPayment || amount);
+    const rate = interestRate ? Number(interestRate) : undefined;
+    if (!remainingBalance.trim() || Number.isNaN(balance) || Number.isNaN(payment)) {
+      return null;
+    }
+    return compareSplitPayoff(
+      {
+        id: '',
+        name: '',
+        amount: payment,
+        category: 'Loan/Debt',
+        dueDay: 1,
+        note: '',
+        remainingBalance: balance,
+        minimumPayment: payment,
+        interestRate: rate,
+      },
+      splitFrequency,
+    );
+  }, [isLoan, splitFrequency, remainingBalance, minimumPayment, amount, interestRate]);
+
+  const installmentPreview = useMemo(() => {
+    if (!isLoan || !splitFrequency) {
+      return null;
+    }
+    const parsedDueDay = Number(dueDay);
+    if (!dueDay || Number.isNaN(parsedDueDay) || parsedDueDay < 1 || parsedDueDay > 31) {
+      return null;
+    }
+    // Preview against the current month purely to show real calendar dates;
+    // the actual month shown in the app will use whichever month is
+    // selected there.
+    const previewMonth = new Date();
+    const installments = getBillInstallments(
+      { id: '', name: '', amount: 0, category: 'Loan/Debt', dueDay: parsedDueDay, note: '', splitFrequency },
+      previewMonth,
+    );
+    return installments.map(installment =>
+      formatShortDate(toISODate(previewMonth, installment.dueDay)),
+    );
+  }, [isLoan, splitFrequency, dueDay]);
 
   useEffect(() => {
     if (visible && editingBill) {
@@ -87,6 +148,7 @@ const AddBillModal: React.FC<Props> = ({
           : '',
       );
       setLender(editingBill.lender ?? '');
+      setSplitFrequency(editingBill.splitFrequency ?? null);
     } else if (visible) {
       setName('');
       setAmount('');
@@ -97,6 +159,7 @@ const AddBillModal: React.FC<Props> = ({
       setRemainingBalance('');
       setMinimumPayment('');
       setLender('');
+      setSplitFrequency(null);
     }
     setError('');
     setIsDayPickerVisible(false);
@@ -173,6 +236,7 @@ const AddBillModal: React.FC<Props> = ({
       remainingBalance: isLoan ? parsedRemainingBalance : undefined,
       minimumPayment: isLoan ? parsedMinimumPayment : undefined,
       lender: isLoan ? lender.trim() || undefined : undefined,
+      splitFrequency: isLoan ? splitFrequency ?? undefined : undefined,
     });
     onClose();
   };
@@ -359,6 +423,45 @@ const AddBillModal: React.FC<Props> = ({
                     : ''}
                 </Text>
               )}
+
+              <Text style={styles.fieldLabel}>Split payments (optional)</Text>
+              <View style={styles.splitRow}>
+                {SPLIT_OPTIONS.map(option => {
+                  const selected = option.value === splitFrequency;
+                  return (
+                    <Pressable
+                      key={option.label}
+                      onPress={() => setSplitFrequency(option.value)}
+                      style={[styles.splitChip, selected && styles.splitChipSelected]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Pay ${option.label.toLowerCase()}`}
+                      accessibilityState={{ selected }}
+                    >
+                      <Text
+                        style={[styles.splitChipLabel, selected && styles.splitChipLabelSelected]}
+                      >
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {splitFrequency && installmentPreview && (
+                <Text style={styles.payoffEstimate}>
+                  This month's payments: {installmentPreview.join(', ')}
+                </Text>
+              )}
+              {splitFrequency && (
+                <Text style={styles.payoffEstimate}>
+                  {splitComparison
+                    ? `Paying ${splitFrequency} instead of monthly pays this off ` +
+                      `${formatMonthsSaved(splitComparison.monthsSaved)}` +
+                      (splitComparison.interestSaved > 0
+                        ? ` and saves ~${formatCurrency(splitComparison.interestSaved)} in interest.`
+                        : '.')
+                    : 'Enter a remaining balance and payment amount to see projected savings.'}
+                </Text>
+              )}
             </>
           )}
 
@@ -501,6 +604,31 @@ const createStyles = (colors: ThemeColors) =>
       fontSize: 13,
       color: colors.textMuted,
       marginTop: 8,
+    },
+    splitRow: {
+      flexDirection: 'row',
+      gap: 8,
+    },
+    splitChip: {
+      flex: 1,
+      paddingVertical: 10,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: colors.handle,
+      alignItems: 'center',
+      backgroundColor: colors.surface,
+    },
+    splitChipSelected: {
+      backgroundColor: colors.text,
+      borderColor: colors.text,
+    },
+    splitChipLabel: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.textMuted,
+    },
+    splitChipLabelSelected: {
+      color: colors.background,
     },
     categoryScroll: {
       flexGrow: 0,

@@ -7,6 +7,9 @@ export type BillCategory =
   | 'Loan/Debt'
   | 'Other';
 
+/** How often a loan's payment is split into smaller installments. */
+export type SplitFrequency = 'weekly' | 'biweekly';
+
 export interface Bill {
   id: string;
   name: string;
@@ -27,12 +30,31 @@ export interface Bill {
   minimumPayment?: number;
   /** Name of the lender or institution the loan is with. */
   lender?: string;
+  /**
+   * Optional plan to pay this loan in smaller installments every week or
+   * every two weeks instead of one lump sum per month. The split payments
+   * add up to the same amount, but paying more often means the extra
+   * payment that accrues each year chips away at principal faster and
+   * accrues less total interest. This is purely a projection shown to the
+   * user; it doesn't change the bill's due date or how payments are
+   * tracked.
+   */
+  splitFrequency?: SplitFrequency;
 }
 
-/** Tracks that a given bill was marked paid for a given "YYYY-MM" month. */
+/**
+ * Tracks that a given bill (or, for a split bill, one specific installment
+ * of it) was marked paid for a given "YYYY-MM" month.
+ */
 export interface PaymentRecord {
   billId: string;
   monthKey: string;
+  /**
+   * 0-based index of the installment this record marks paid, for a bill
+   * with `splitFrequency` set. Omitted for a bill paid as a single
+   * whole-month payment.
+   */
+  installmentIndex?: number;
 }
 
 export type PayFrequency = 'weekly' | 'biweekly' | 'semimonthly' | 'monthly';

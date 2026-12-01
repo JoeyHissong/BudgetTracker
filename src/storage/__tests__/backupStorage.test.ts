@@ -198,12 +198,48 @@ describe('validateBackupData', () => {
     expect(() => validateBackupData(backup)).toThrow(BackupValidationError);
   });
 
+  it('accepts a loan bill with a valid splitFrequency', () => {
+    for (const splitFrequency of ['weekly', 'biweekly'] as const) {
+      const backup = {
+        ...validBackup,
+        bills: [{ ...sampleLoanBill, splitFrequency }],
+      };
+      expect(validateBackupData(backup)).toEqual(backup);
+    }
+  });
+
+  it('rejects a bill with an invalid splitFrequency', () => {
+    const backup = {
+      ...validBackup,
+      bills: [{ ...sampleLoanBill, splitFrequency: 'monthly' }],
+    };
+    expect(() => validateBackupData(backup)).toThrow(BackupValidationError);
+  });
+
   it('rejects a bill missing required fields', () => {
     const incompleteBill: Record<string, unknown> = { ...sampleBill };
     delete incompleteBill.name;
     expect(() =>
       validateBackupData({ ...validBackup, bills: [incompleteBill] }),
     ).toThrow(BackupValidationError);
+  });
+
+  it('accepts a payment with a valid installmentIndex', () => {
+    const backup = {
+      ...validBackup,
+      payments: [{ billId: 'bill-2', monthKey: '2026-10', installmentIndex: 1 }],
+    };
+    expect(validateBackupData(backup)).toEqual(backup);
+  });
+
+  it('rejects a payment with a negative or non-integer installmentIndex', () => {
+    for (const installmentIndex of [-1, 1.5, '1']) {
+      const backup = {
+        ...validBackup,
+        payments: [{ billId: 'bill-2', monthKey: '2026-10', installmentIndex }],
+      };
+      expect(() => validateBackupData(backup)).toThrow(BackupValidationError);
+    }
   });
 
   it('rejects payments that are not an array', () => {

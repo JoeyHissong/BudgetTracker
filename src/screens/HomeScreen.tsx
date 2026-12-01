@@ -28,6 +28,7 @@ const HomeScreen: React.FC = () => {
   const {
     isLoading,
     timeline,
+    billsForMonth,
     totalDue,
     totalPaid,
     totalRemaining,
@@ -42,11 +43,7 @@ const HomeScreen: React.FC = () => {
     reload,
   } = useTimeline(selectedMonth);
 
-  const bills = useMemo(
-    () => timeline.filter(item => item.type === 'bill').map(item => item.bill),
-    [timeline],
-  );
-  useBillReminderScheduler(bills, isLoading);
+  useBillReminderScheduler(billsForMonth, isLoading);
 
   const openAddModal = () => {
     setEditingBill(null);
@@ -135,7 +132,7 @@ const HomeScreen: React.FC = () => {
           renderItem={({ item }) =>
             item.type === 'bill' ? (
               <BillListItem
-                bill={item.bill}
+                installment={item.installment}
                 month={selectedMonth}
                 onTogglePaid={togglePaid}
                 onPress={openEditModal}

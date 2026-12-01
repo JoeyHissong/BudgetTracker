@@ -1,5 +1,12 @@
 import { Bill } from '../../types';
-import { estimateBillPayoff, estimateLoanPayoff, formatMonthsRemaining } from '../loan';
+import {
+  compareSplitPayoff,
+  estimateBillPayoff,
+  estimateLoanPayoff,
+  estimateSplitPayoff,
+  formatMonthsRemaining,
+  formatMonthsSaved,
+} from '../loan';
 
 describe('estimateLoanPayoff', () => {
   it('returns null when remaining balance is missing', () => {
@@ -111,5 +118,96 @@ describe('formatMonthsRemaining', () => {
 
   it('uses singular "month" for exactly 1', () => {
     expect(formatMonthsRemaining(1)).toBe('1 month left');
+  });
+});
+
+describe('estimateSplitPayoff', () => {
+  it('returns null when remaining balance or payment is missing or non-positive', () => {
+    expect(estimateSplitPayoff(undefined, 150, 'biweekly', 6)).toBeNull();
+    expect(estimateSplitPayoff(10000, undefined, 'biweekly', 6)).toBeNull();
+    expect(estimateSplitPayoff(0, 150, 'biweekly', 6)).toBeNull();
+    expect(estimateSplitPayoff(10000, 0, 'biweekly', 6)).toBeNull();
+  });
+
+  it('matches simple division when there is no interest rate, for both frequencies', () => {
+    // $1200 balance, $50 every two weeks (= $100/mo equivalent), 0% APR.
+    expect(estimateSplitPayoff(1200, 50, 'biweekly', 0)).toEqual({
+      monthsRemaining: 12,
+      totalInterestRemaining: 0,
+    });
+    // $1200 balance, $25 every week (= $100/mo equivalent), 0% APR.
+    expect(estimateSplitPayoff(1200, 25, 'weekly', 0)).toEqual({
+      monthsRemaining: 12,
+      totalInterestRemaining: 0,
+    });
+  });
+
+  it('pays off sooner with less interest than the same total paid monthly, with a positive rate', () => {
+    const monthly = estimateLoanPayoff(10000, 300, 6);
+    const biweekly = estimateSplitPayoff(10000, 150, 'biweekly', 6);
+    const weekly = estimateSplitPayoff(10000, 75, 'weekly', 6);
+
+    expect(monthly).not.toBeNull();
+    expect(biweekly).not.toBeNull();
+    expect(weekly).not.toBeNull();
+
+    expect(biweekly!.monthsRemaining).toBeLessThan(monthly!.monthsRemaining);
+    expect(biweekly!.totalInterestRemaining).toBeLessThan(monthly!.totalInterestRemaining);
+    expect(weekly!.monthsRemaining).toBeLessThanOrEqual(monthly!.monthsRemaining);
+    expect(weekly!.totalInterestRemaining).toBeLessThan(monthly!.totalInterestRemaining);
+  });
+
+  it('returns null when the split payment does not cover accruing interest', () => {
+    // 24% APR on $50,000 accrues far more than a $25/biweekly payment covers.
+    expect(estimateSplitPayoff(50000, 25, 'biweekly', 24)).toBeNull();
+  });
+});
+
+describe('compareSplitPayoff', () => {
+  const baseLoan: Bill = {
+    id: 'loan-1',
+    name: 'Car Payment',
+    amount: 300,
+    category: 'Loan/Debt',
+    dueDay: 8,
+    note: '',
+    remainingBalance: 10000,
+    interestRate: 6,
+  };
+
+  it('reports time and interest saved by splitting biweekly', () => {
+    const result = compareSplitPayoff(baseLoan, 'biweekly');
+    expect(result).not.toBeNull();
+    expect(result!.monthsSaved).toBeGreaterThan(0);
+    expect(result!.interestSaved).toBeGreaterThan(0);
+  });
+
+  it('uses minimumPayment over amount when set', () => {
+    const bill: Bill = { ...baseLoan, amount: 500, minimumPayment: 300 };
+    const result = compareSplitPayoff(bill, 'biweekly');
+    expect(result).toEqual(compareSplitPayoff(baseLoan, 'biweekly'));
+  });
+
+  it('returns null when there is no loan data to compare', () => {
+    const bill: Bill = { ...baseLoan, remainingBalance: undefined, interestRate: undefined };
+    expect(compareSplitPayoff(bill, 'biweekly')).toBeNull();
+  });
+
+  it('returns no savings (but not null) at 0% interest', () => {
+    const bill: Bill = { ...baseLoan, interestRate: 0 };
+    const result = compareSplitPayoff(bill, 'biweekly');
+    expect(result).not.toBeNull();
+    expect(result!.interestSaved).toBe(0);
+  });
+});
+
+describe('formatMonthsSaved', () => {
+  it('pluralizes "months" for values other than 1', () => {
+    expect(formatMonthsSaved(0)).toBe('0 months sooner');
+    expect(formatMonthsSaved(4)).toBe('4 months sooner');
+  });
+
+  it('uses singular "month" for exactly 1', () => {
+    expect(formatMonthsSaved(1)).toBe('1 month sooner');
   });
 });

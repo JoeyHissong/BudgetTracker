@@ -1,36 +1,50 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { BillWithStatus } from '../hooks/useBills';
+import { BillInstallmentWithStatus, BillWithStatus } from '../hooks/useBills';
 import { getCategoryInfo } from '../constants/categories';
 import { useCurrency } from '../contexts/CurrencyContext';
 import { formatDueDate, isPastDue } from '../utils/date';
-import { estimateBillPayoff, formatMonthsRemaining } from '../utils/loan';
+import {
+  compareSplitPayoff,
+  estimateBillPayoff,
+  formatMonthsRemaining,
+  formatMonthsSaved,
+} from '../utils/loan';
 import { ThemeColors } from '../constants/theme';
 import { useTheme } from '../contexts/ThemeContext';
 
 interface Props {
-  bill: BillWithStatus;
+  installment: BillInstallmentWithStatus;
   month: Date;
-  onTogglePaid: (id: string) => void;
+  onTogglePaid: (billId: string, installmentIndex?: number) => void;
   onPress: (bill: BillWithStatus) => void;
 }
 
-const BillListItem: React.FC<Props> = ({ bill, month, onTogglePaid, onPress }) => {
+const BillListItem: React.FC<Props> = ({ installment, month, onTogglePaid, onPress }) => {
   const { formatCurrency } = useCurrency();
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const { bill, dueDay, amount, isPaid, index, totalInstallments } = installment;
+  const isSplit = totalInstallments > 1;
   const categoryInfo = getCategoryInfo(bill.category);
-  const overdue = !bill.isPaid && isPastDue(month, bill.dueDay);
-  const payoff = bill.category === 'Loan/Debt' ? estimateBillPayoff(bill) : null;
+  const overdue = !isPaid && isPastDue(month, dueDay);
+  // Only show the loan/interest details once per bill, on its first
+  // installment of the month, rather than repeating them on every checkbox.
+  const payoff =
+    bill.category === 'Loan/Debt' && index === 0 ? estimateBillPayoff(bill) : null;
+  const splitComparison =
+    bill.category === 'Loan/Debt' && index === 0 && bill.splitFrequency
+      ? compareSplitPayoff(bill, bill.splitFrequency)
+      : null;
 
   return (
     <Pressable
       style={styles.row}
       onPress={() => onPress(bill)}
       accessibilityRole="button"
-      accessibilityLabel={`${bill.name}, ${formatCurrency(bill.amount)}, ${
-        bill.isPaid ? 'paid' : 'unpaid'
-      }`}
+      accessibilityLabel={`${bill.name}${isSplit ? `, payment ${index + 1} of ${totalInstallments}` : ''}, ${formatCurrency(
+        amount,
+      )}, ${isPaid ? 'paid' : 'unpaid'}`}
     >
       <View style={[styles.iconWrap, { backgroundColor: categoryInfo.color + '22' }]}>
         <Text style={styles.icon}>{categoryInfo.emoji}</Text>
@@ -40,7 +54,8 @@ const BillListItem: React.FC<Props> = ({ bill, month, onTogglePaid, onPress }) =
           {bill.name}
         </Text>
         <Text style={[styles.meta, overdue && styles.overdueMeta]}>
-          {formatDueDate(month, bill.dueDay)}
+          {isSplit ? `Payment ${index + 1}/${totalInstallments} · ` : ''}
+          {formatDueDate(month, dueDay)}
           {overdue ? ' · Overdue' : ''}
         </Text>
         {bill.category === 'Loan/Debt' &&
@@ -58,17 +73,28 @@ const BillListItem: React.FC<Props> = ({ bill, month, onTogglePaid, onPress }) =
               {payoff ? ` · ${formatMonthsRemaining(payoff.monthsRemaining)}` : ''}
             </Text>
           )}
+        {splitComparison && (
+          <Text style={styles.loanMeta} numberOfLines={1}>
+            {bill.splitFrequency === 'weekly' ? 'Weekly' : 'Biweekly'} plan:{' '}
+            {formatMonthsSaved(splitComparison.monthsSaved)}
+            {splitComparison.interestSaved > 0
+              ? ` · ~${formatCurrency(splitComparison.interestSaved)} saved`
+              : ''}
+          </Text>
+        )}
       </View>
-      <Text style={styles.amount}>{formatCurrency(bill.amount)}</Text>
+      <Text style={styles.amount}>{formatCurrency(amount)}</Text>
       <Pressable
-        onPress={() => onTogglePaid(bill.id)}
-        style={[styles.checkbox, bill.isPaid && styles.checkboxChecked]}
+        onPress={() => onTogglePaid(bill.id, isSplit ? index : undefined)}
+        style={[styles.checkbox, isPaid && styles.checkboxChecked]}
         accessibilityRole="checkbox"
-        accessibilityState={{ checked: bill.isPaid }}
-        accessibilityLabel={`Mark ${bill.name} as ${bill.isPaid ? 'unpaid' : 'paid'}`}
+        accessibilityState={{ checked: isPaid }}
+        accessibilityLabel={`Mark ${bill.name}${
+          isSplit ? ` payment ${index + 1} of ${totalInstallments}` : ''
+        } as ${isPaid ? 'unpaid' : 'paid'}`}
         hitSlop={8}
       >
-        {bill.isPaid && <Text style={styles.checkmark}>✓</Text>}
+        {isPaid && <Text style={styles.checkmark}>✓</Text>}
       </Pressable>
     </Pressable>
   );

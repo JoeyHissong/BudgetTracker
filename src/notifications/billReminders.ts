@@ -6,15 +6,20 @@ import notifee, {
   TriggerType,
 } from '@notifee/react-native';
 import { Bill } from '../types';
-import { addMonths, clampDueDay } from '../utils/date';
+import { addMonths } from '../utils/date';
+import { getBillInstallments } from '../utils/installments';
 
 const CHANNEL_ID = 'bill-due-reminders';
 const NOTIFICATION_ID_PREFIX = 'bill-due-';
 /** How many upcoming months of due dates to keep scheduled at once. */
 const MONTHS_AHEAD = 3;
 
-const notificationIdForBillMonth = (billId: string, monthDate: Date): string =>
-  `${NOTIFICATION_ID_PREFIX}${billId}-${monthDate.getFullYear()}-${monthDate.getMonth()}`;
+const notificationIdForBillInstallment = (
+  billId: string,
+  monthDate: Date,
+  installmentIndex: number,
+): string =>
+  `${NOTIFICATION_ID_PREFIX}${billId}-${monthDate.getFullYear()}-${monthDate.getMonth()}-${installmentIndex}`;
 
 const ensureAndroidChannel = async (): Promise<void> => {
   await notifee.createChannel({
@@ -96,44 +101,55 @@ export const scheduleBillReminders = async (bills: Bill[], hour: number): Promis
   for (let offset = 0; offset < MONTHS_AHEAD; offset++) {
     const monthDate = addMonths(now, offset);
     for (const bill of bills) {
-      const day = clampDueDay(monthDate, bill.dueDay);
-      const fireDate = new Date(
-        monthDate.getFullYear(),
-        monthDate.getMonth(),
-        day,
-        hour,
-        0,
-        0,
-        0,
-      );
-      // Skip occurrences that have already passed (e.g. this month's due
-      // date, if it's earlier today or earlier this month).
-      if (fireDate.getTime() <= now.getTime()) {
-        continue;
-      }
-
-      const trigger: TimestampTrigger = {
-        type: TriggerType.TIMESTAMP,
-        timestamp: fireDate.getTime(),
-      };
-
-      try {
-        await notifee.createTriggerNotification(
-          {
-            id: notificationIdForBillMonth(bill.id, monthDate),
-            title: 'Bill due today',
-            body: `${bill.name} is due today.`,
-            android: {
-              channelId: CHANNEL_ID,
-              pressAction: { id: 'default' },
-            },
-          },
-          trigger,
+      // A split bill has more than one installment due this month, each
+      // with its own due date - reminding only on the bill's original due
+      // day would defeat the point of paying it off in smaller, more
+      // frequent installments.
+      const installments = getBillInstallments(bill, monthDate);
+      for (const installment of installments) {
+        const fireDate = new Date(
+          monthDate.getFullYear(),
+          monthDate.getMonth(),
+          installment.dueDay,
+          hour,
+          0,
+          0,
+          0,
         );
-      } catch (error) {
-        // Don't let one failed trigger (e.g. missing exact-alarm permission
-        // on Android 12+) stop the rest of the bills from being scheduled.
-        console.warn('Failed to schedule a bill due reminder', error);
+        // Skip occurrences that have already passed (e.g. this month's due
+        // date, if it's earlier today or earlier this month).
+        if (fireDate.getTime() <= now.getTime()) {
+          continue;
+        }
+
+        const trigger: TimestampTrigger = {
+          type: TriggerType.TIMESTAMP,
+          timestamp: fireDate.getTime(),
+        };
+
+        const body =
+          installments.length > 1
+            ? `${bill.name} payment ${installment.index + 1} of ${installments.length} is due today.`
+            : `${bill.name} is due today.`;
+
+        try {
+          await notifee.createTriggerNotification(
+            {
+              id: notificationIdForBillInstallment(bill.id, monthDate, installment.index),
+              title: 'Bill due today',
+              body,
+              android: {
+                channelId: CHANNEL_ID,
+                pressAction: { id: 'default' },
+              },
+            },
+            trigger,
+          );
+        } catch (error) {
+          // Don't let one failed trigger (e.g. missing exact-alarm
+          // permission on Android 12+) stop the rest from being scheduled.
+          console.warn('Failed to schedule a bill due reminder', error);
+        }
       }
     }
   }
