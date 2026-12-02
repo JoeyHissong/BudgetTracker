@@ -73,15 +73,18 @@ const BillListItem: React.FC<Props> = ({ installment, month, onTogglePaid, onPre
               {payoff ? ` · ${formatMonthsRemaining(payoff.monthsRemaining)}` : ''}
             </Text>
           )}
-        {splitComparison && (
-          <Text style={styles.loanMeta} numberOfLines={1}>
-            {bill.splitFrequency === 'weekly' ? 'Weekly' : 'Biweekly'} plan:{' '}
-            {formatMonthsSaved(splitComparison.monthsSaved)}
-            {splitComparison.interestSaved > 0
-              ? ` · ~${formatCurrency(splitComparison.interestSaved)} saved`
-              : ''}
-          </Text>
-        )}
+        {splitComparison &&
+          (splitComparison.monthsSaved > 0 || splitComparison.interestSaved > 0) && (
+            <Text style={styles.loanMeta} numberOfLines={1}>
+              {bill.splitFrequency === 'weekly' ? 'Weekly' : 'Biweekly'} plan:{' '}
+              {splitComparison.monthsSaved > 0
+                ? formatMonthsSaved(splitComparison.monthsSaved)
+                : 'same payoff time'}
+              {splitComparison.interestSaved > 0
+                ? ` · ~${formatCurrency(splitComparison.interestSaved)} saved`
+                : ''}
+            </Text>
+          )}
       </View>
       <Text style={styles.amount}>{formatCurrency(amount)}</Text>
       <Pressable

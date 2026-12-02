@@ -7,6 +7,8 @@ import {
   SplitFrequency,
 } from '../types';
 import { ThemePreference } from '../constants/theme';
+import { DEFAULT_CURRENCY_CODE } from '../constants/currencies';
+import { getTodayISODate } from '../utils/date';
 import {
   loadBills,
   loadPayments,
@@ -318,15 +320,25 @@ export const restoreBackupData = async (data: BackupData): Promise<void> => {
 
   if (data.settings.currencyCode) {
     tasks.push(saveCurrencyCode(data.settings.currencyCode));
+  } else {
+    // Restore means replace: a backup with no currency resets to the
+    // default rather than leaving the current device's setting in place.
+    tasks.push(saveCurrencyCode(DEFAULT_CURRENCY_CODE));
   }
   if (data.settings.hideNumbers !== null) {
     tasks.push(saveHideNumbers(data.settings.hideNumbers));
+  } else {
+    tasks.push(saveHideNumbers(false));
   }
   if (data.settings.budgetStartDate) {
     tasks.push(saveBudgetStartDate(data.settings.budgetStartDate));
+  } else {
+    tasks.push(saveBudgetStartDate(getTodayISODate()));
   }
   if (data.settings.themePreference) {
     tasks.push(saveThemePreference(data.settings.themePreference));
+  } else {
+    tasks.push(saveThemePreference('system'));
   }
 
   await Promise.all(tasks);

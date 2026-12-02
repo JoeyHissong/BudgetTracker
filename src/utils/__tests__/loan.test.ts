@@ -1,4 +1,4 @@
-import { Bill } from '../../types';
+import { Bill, SplitFrequency } from '../../types';
 import {
   compareSplitPayoff,
   estimateBillPayoff,
@@ -79,9 +79,13 @@ describe('estimateBillPayoff', () => {
     note: '',
   };
 
-  it('uses minimumPayment when set, instead of amount', () => {
+  it('uses the bill amount as the projected payment, not the minimum', () => {
+    // Paying $310/mo on a $1,000 balance at 0% is 4 months, even if the
+    // lender's minimum is only $250. Projecting from the minimum would
+    // ignore what the user actually pays.
     const bill: Bill = {
       ...baseLoan,
+      amount: 310,
       remainingBalance: 1000,
       minimumPayment: 250,
       interestRate: 0,
@@ -105,6 +109,20 @@ describe('estimateBillPayoff', () => {
     });
   });
 
+  it('falls back to minimumPayment when amount is zero', () => {
+    const bill: Bill = {
+      ...baseLoan,
+      amount: 0,
+      remainingBalance: 1000,
+      minimumPayment: 250,
+      interestRate: 0,
+    };
+    expect(estimateBillPayoff(bill)).toEqual({
+      monthsRemaining: 4,
+      totalInterestRemaining: 0,
+    });
+  });
+
   it('returns null for a bill with no loan fields set', () => {
     expect(estimateBillPayoff(baseLoan)).toBeNull();
   });
@@ -122,6 +140,17 @@ describe('formatMonthsRemaining', () => {
 });
 
 describe('estimateSplitPayoff', () => {
+  // Fixed projection start so the schedule (which uses real calendar due
+  // dates) is deterministic regardless of when the tests run.
+  const start = new Date(2026, 11, 1); // Dec 1, 2026
+  const atStart = (
+    balance: number | undefined,
+    paymentPerPeriod: number | undefined,
+    frequency: SplitFrequency,
+    rate: number | undefined,
+    dueDay: number,
+  ) => estimateSplitPayoff(balance, paymentPerPeriod, frequency, rate, dueDay, start);
+
   it('returns null when remaining balance or payment is missing or non-positive', () => {
     expect(estimateSplitPayoff(undefined, 150, 'biweekly', 6)).toBeNull();
     expect(estimateSplitPayoff(10000, undefined, 'biweekly', 6)).toBeNull();
@@ -131,30 +160,56 @@ describe('estimateSplitPayoff', () => {
 
   it('matches simple division when there is no interest rate, for both frequencies', () => {
     // $1200 balance, $50 every two weeks (= $100/mo equivalent), 0% APR.
-    expect(estimateSplitPayoff(1200, 50, 'biweekly', 0)).toEqual({
+    expect(atStart(1200, 50, 'biweekly', 0, 8)).toEqual({
       monthsRemaining: 12,
       totalInterestRemaining: 0,
     });
     // $1200 balance, $25 every week (= $100/mo equivalent), 0% APR.
-    expect(estimateSplitPayoff(1200, 25, 'weekly', 0)).toEqual({
+    expect(atStart(1200, 25, 'weekly', 0, 8)).toEqual({
       monthsRemaining: 12,
       totalInterestRemaining: 0,
     });
   });
 
-  it('pays off sooner with less interest than the same total paid monthly, with a positive rate', () => {
+  it('pays less interest than the same total paid monthly, without inventing extra payments', () => {
     const monthly = estimateLoanPayoff(10000, 300, 6);
-    const biweekly = estimateSplitPayoff(10000, 150, 'biweekly', 6);
-    const weekly = estimateSplitPayoff(10000, 75, 'weekly', 6);
+    const biweekly = atStart(10000, 150, 'biweekly', 6, 8);
+    const weekly = atStart(10000, 75, 'weekly', 6, 8);
 
     expect(monthly).not.toBeNull();
     expect(biweekly).not.toBeNull();
     expect(weekly).not.toBeNull();
 
-    expect(biweekly!.monthsRemaining).toBeLessThan(monthly!.monthsRemaining);
-    expect(biweekly!.totalInterestRemaining).toBeLessThan(monthly!.totalInterestRemaining);
-    expect(weekly!.monthsRemaining).toBeLessThanOrEqual(monthly!.monthsRemaining);
-    expect(weekly!.totalInterestRemaining).toBeLessThan(monthly!.totalInterestRemaining);
+    // The split schedule adds up to the same 12 monthly payments a year,
+    // so it should not claim a dramatically shorter payoff. Any savings
+    // come from paying earlier in the month.
+    expect(biweekly!.monthsRemaining).toBeGreaterThanOrEqual(
+      monthly!.monthsRemaining - 1,
+    );
+    expect(weekly!.monthsRemaining).toBeGreaterThanOrEqual(
+      monthly!.monthsRemaining - 1,
+    );
+    expect(biweekly!.totalInterestRemaining).toBeLessThan(
+      monthly!.totalInterestRemaining,
+    );
+    expect(weekly!.totalInterestRemaining).toBeLessThan(
+      monthly!.totalInterestRemaining,
+    );
+  });
+
+  it('applies every installment when several clamp onto the same day', () => {
+    // Weekly due the 5th: three installments clamp to the 1st. They must
+    // all reduce principal, not be dropped as "already paid today".
+    const dueFifth = atStart(10000, 75, 'weekly', 6, 5);
+    const dueFirst = atStart(10000, 75, 'weekly', 6, 1);
+
+    expect(dueFifth).not.toBeNull();
+    expect(dueFirst).not.toBeNull();
+    // Paying most of the month's total on the 1st should never cost more
+    // interest than spreading it across the month.
+    expect(dueFirst!.totalInterestRemaining).toBeLessThan(
+      dueFifth!.totalInterestRemaining,
+    );
   });
 
   it('returns null when the split payment does not cover accruing interest', () => {
@@ -178,14 +233,28 @@ describe('compareSplitPayoff', () => {
   it('reports time and interest saved by splitting biweekly', () => {
     const result = compareSplitPayoff(baseLoan, 'biweekly');
     expect(result).not.toBeNull();
-    expect(result!.monthsSaved).toBeGreaterThan(0);
+    // The split schedule pays the same annual total as monthly, so the
+    // whole-month payoff time may be unchanged; any savings come from
+    // paying earlier in the month.
+    expect(result!.monthsSaved).toBeGreaterThanOrEqual(0);
     expect(result!.interestSaved).toBeGreaterThan(0);
+    expect(result!.totalInterestRemaining).toBeLessThan(
+      estimateLoanPayoff(10000, 300, 6)!.totalInterestRemaining,
+    );
   });
 
-  it('uses minimumPayment over amount when set', () => {
+  it('uses the bill amount over minimumPayment when set', () => {
+    // The minimum is a floor, not what the user actually pays. Projecting
+    // from $500 when the minimum is $300 would understate the real plan.
     const bill: Bill = { ...baseLoan, amount: 500, minimumPayment: 300 };
     const result = compareSplitPayoff(bill, 'biweekly');
-    expect(result).toEqual(compareSplitPayoff(baseLoan, 'biweekly'));
+    const expectedStandard = estimateLoanPayoff(10000, 500, 6)!;
+    expect(result).not.toBeNull();
+    expect(result!.totalInterestRemaining).toBeLessThan(
+      expectedStandard.totalInterestRemaining,
+    );
+    // Different from a $300/mo bill, which is what the old code assumed.
+    expect(result).not.toEqual(compareSplitPayoff(baseLoan, 'biweekly'));
   });
 
   it('returns null when there is no loan data to compare', () => {

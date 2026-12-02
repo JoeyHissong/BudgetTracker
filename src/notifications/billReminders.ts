@@ -13,6 +13,12 @@ const CHANNEL_ID = 'bill-due-reminders';
 const NOTIFICATION_ID_PREFIX = 'bill-due-';
 /** How many upcoming months of due dates to keep scheduled at once. */
 const MONTHS_AHEAD = 3;
+/**
+ * iOS only keeps the soonest 64 scheduled local notifications per app and
+ * silently drops the rest. Stay a little under that so other notifications
+ * the app may add later aren't immediately discarded.
+ */
+const MAX_SCHEDULED_REMINDERS = 60;
 
 const notificationIdForBillInstallment = (
   billId: string,
@@ -82,29 +88,37 @@ export const cancelAllBillReminders = async (): Promise<void> => {
   }
 };
 
+interface PlannedReminder {
+  billId: string;
+  billName: string;
+  monthDate: Date;
+  installmentIndex: number;
+  installmentCount: number;
+  dueDay: number;
+  fireDate: Date;
+  /**
+   * When several installments of one bill clamp onto the same day, this is
+   * how many were merged into this single reminder (0 when unmerged).
+   */
+  mergedInstallmentCount: number;
+}
+
 /**
- * (Re)schedules a "bill due today" local notification for every bill, for
- * each of the next few months, at the given hour (local time, on the
- * hour). Any previously scheduled bill reminders are cancelled first, so
- * this is safe to call again whenever the bill list or reminder time
- * changes.
+ * Builds the list of reminders to schedule: one per bill per installment,
+ * for the next few months, skipping dates already in the past. Installments
+ * that clamp onto the same day (e.g. a weekly bill due the 5th, where the
+ * first three all land on the 1st) are merged into a single reminder so the
+ * user isn't pinged several times in one morning.
+ *
+ * Sorted soonest-first and capped at {@link MAX_SCHEDULED_REMINDERS}, since
+ * iOS only retains the nearest 64 scheduled local notifications.
  */
-export const scheduleBillReminders = async (bills: Bill[], hour: number): Promise<void> => {
-  await cancelAllBillReminders();
-  if (bills.length === 0) {
-    return;
-  }
+const buildReminderPlan = (bills: Bill[], hour: number, now: Date): PlannedReminder[] => {
+  const remindersByDay = new Map<string, PlannedReminder[]>();
 
-  await ensureAndroidChannel();
-
-  const now = new Date();
   for (let offset = 0; offset < MONTHS_AHEAD; offset++) {
     const monthDate = addMonths(now, offset);
     for (const bill of bills) {
-      // A split bill has more than one installment due this month, each
-      // with its own due date - reminding only on the bill's original due
-      // day would defeat the point of paying it off in smaller, more
-      // frequent installments.
       const installments = getBillInstallments(bill, monthDate);
       for (const installment of installments) {
         const fireDate = new Date(
@@ -116,41 +130,98 @@ export const scheduleBillReminders = async (bills: Bill[], hour: number): Promis
           0,
           0,
         );
-        // Skip occurrences that have already passed (e.g. this month's due
-        // date, if it's earlier today or earlier this month).
         if (fireDate.getTime() <= now.getTime()) {
           continue;
         }
 
-        const trigger: TimestampTrigger = {
-          type: TriggerType.TIMESTAMP,
-          timestamp: fireDate.getTime(),
-        };
-
-        const body =
-          installments.length > 1
-            ? `${bill.name} payment ${installment.index + 1} of ${installments.length} is due today.`
-            : `${bill.name} is due today.`;
-
-        try {
-          await notifee.createTriggerNotification(
-            {
-              id: notificationIdForBillInstallment(bill.id, monthDate, installment.index),
-              title: 'Bill due today',
-              body,
-              android: {
-                channelId: CHANNEL_ID,
-                pressAction: { id: 'default' },
-              },
-            },
-            trigger,
-          );
-        } catch (error) {
-          // Don't let one failed trigger (e.g. missing exact-alarm
-          // permission on Android 12+) stop the rest from being scheduled.
-          console.warn('Failed to schedule a bill due reminder', error);
-        }
+        const key = `${bill.id}-${fireDate.getFullYear()}-${fireDate.getMonth()}-${fireDate.getDate()}`;
+        const existing = remindersByDay.get(key) ?? [];
+        existing.push({
+          billId: bill.id,
+          billName: bill.name,
+          monthDate,
+          installmentIndex: installment.index,
+          installmentCount: installments.length,
+          dueDay: installment.dueDay,
+          fireDate,
+          mergedInstallmentCount: 0,
+        });
+        remindersByDay.set(key, existing);
       }
+    }
+  }
+
+  return [...remindersByDay.values()]
+    .map(group => {
+      // Keep the first installment's identity so notification IDs stay
+      // stable across reschedules; the body mentions the merged count.
+      const [first] = group;
+      return {
+        ...first,
+        mergedInstallmentCount: group.length > 1 ? group.length : 0,
+      };
+    })
+    .sort((a, b) => a.fireDate.getTime() - b.fireDate.getTime())
+    .slice(0, MAX_SCHEDULED_REMINDERS);
+};
+
+/**
+ * (Re)schedules a "bill due today" local notification for every bill, for
+ * each of the next few months, at the given hour (local time, on the
+ * hour). Any previously scheduled bill reminders are cancelled first, so
+ * this is safe to call again whenever the bill list or reminder time
+ * changes.
+ */
+export const scheduleBillReminders = async (
+  bills: Bill[],
+  hour: number,
+  now: Date = new Date(),
+): Promise<void> => {
+  await cancelAllBillReminders();
+  if (bills.length === 0) {
+    return;
+  }
+
+  await ensureAndroidChannel();
+
+  const plan = buildReminderPlan(bills, hour, now);
+  for (const reminder of plan) {
+    const trigger: TimestampTrigger = {
+      type: TriggerType.TIMESTAMP,
+      timestamp: reminder.fireDate.getTime(),
+    };
+
+    let body: string;
+    if (reminder.mergedInstallmentCount > 1) {
+      // Multiple installments of this bill land on the same day this month.
+      body = `${reminder.billName} has ${reminder.mergedInstallmentCount} payments due today.`;
+    } else if (reminder.installmentCount > 1) {
+      body = `${reminder.billName} payment ${reminder.installmentIndex + 1} of ${reminder.installmentCount} is due today.`;
+    } else {
+      body = `${reminder.billName} is due today.`;
+    }
+
+    try {
+      await notifee.createTriggerNotification(
+        {
+          id: notificationIdForBillInstallment(
+            reminder.billId,
+            reminder.monthDate,
+            reminder.installmentIndex,
+          ),
+          title: 'Bill due today',
+          body,
+          android: {
+            channelId: CHANNEL_ID,
+            pressAction: { id: 'default' },
+          },
+        },
+        trigger,
+      );
+    } catch (error) {
+      // Don't let one failed trigger (e.g. missing exact-alarm permission
+      // on Android 12+) stop the rest from being scheduled.
+      console.warn('Failed to schedule a bill due reminder', error);
     }
   }
 };

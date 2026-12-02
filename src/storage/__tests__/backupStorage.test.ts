@@ -168,9 +168,12 @@ describe('validateBackupData', () => {
   });
 
   it('accepts a loan bill with the optional loan fields omitted', () => {
-    const { interestRate, remainingBalance, minimumPayment, lender, ...rest } =
-      sampleLoanBill;
-    const backup = { ...validBackup, bills: [rest] };
+    const rest: Partial<Bill> = { ...sampleLoanBill };
+    delete rest.interestRate;
+    delete rest.remainingBalance;
+    delete rest.minimumPayment;
+    delete rest.lender;
+    const backup = { ...validBackup, bills: [rest as Bill] };
     expect(validateBackupData(backup)).toEqual(backup);
   });
 
@@ -331,5 +334,27 @@ describe('buildBackupData / exportBackupJSON', () => {
     await restoreBackupData({ ...validBackup, paySchedule: null });
     const data = await buildBackupData();
     expect(data.paySchedule).toBeNull();
+  });
+
+  it('resets settings to app defaults when the backup has null settings', async () => {
+    // Restore is a full replace: a backup that never had these settings
+    // must not leave the current device's values in place.
+    await restoreBackupData(validBackup);
+    await restoreBackupData({
+      ...validBackup,
+      settings: {
+        currencyCode: null,
+        hideNumbers: null,
+        budgetStartDate: null,
+        themePreference: null,
+      },
+    });
+    const data = await buildBackupData();
+    expect(data.settings).toEqual({
+      currencyCode: 'USD',
+      hideNumbers: false,
+      budgetStartDate: expect.any(String),
+      themePreference: 'system',
+    });
   });
 });

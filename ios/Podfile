@@ -6,6 +6,10 @@ require Pod::Executable.execute_command('node', ['-p',
   )', __dir__]).strip
 
 platform :ios, min_ios_version_supported
+# RN 0.87 ships prebuilt React Native frameworks. Ask CocoaPods to download
+# and embed their dSYMs so archives can symbolicate native RN frames.
+# Override with RCT_SYMBOLICATE_PREBUILT_FRAMEWORKS=0 if needed.
+ENV['RCT_SYMBOLICATE_PREBUILT_FRAMEWORKS'] ||= '1'
 prepare_react_native_project!
 
 linkage = ENV['USE_FRAMEWORKS']

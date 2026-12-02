@@ -72,7 +72,9 @@ const AddBillModal: React.FC<Props> = ({
       return null;
     }
     const balance = Number(remainingBalance);
-    const payment = Number(minimumPayment || amount);
+    // Project from what you actually pay (the bill amount), falling back
+    // to the minimum only when the amount is blank.
+    const payment = Number(amount || minimumPayment);
     const rate = interestRate ? Number(interestRate) : undefined;
     if (!remainingBalance.trim() || Number.isNaN(balance) || Number.isNaN(payment)) {
       return null;
@@ -85,26 +87,45 @@ const AddBillModal: React.FC<Props> = ({
       return null;
     }
     const balance = Number(remainingBalance);
-    const payment = Number(minimumPayment || amount);
+    // Project from what you actually pay (the bill amount), falling back
+    // to the minimum only when the amount is blank.
+    const payment = Number(amount || minimumPayment);
     const rate = interestRate ? Number(interestRate) : undefined;
-    if (!remainingBalance.trim() || Number.isNaN(balance) || Number.isNaN(payment)) {
+    const parsedDueDay = Number(dueDay);
+    if (
+      !remainingBalance.trim() ||
+      Number.isNaN(balance) ||
+      Number.isNaN(payment) ||
+      !dueDay ||
+      Number.isNaN(parsedDueDay) ||
+      parsedDueDay < 1 ||
+      parsedDueDay > 31
+    ) {
       return null;
     }
     return compareSplitPayoff(
       {
         id: '',
         name: '',
-        amount: payment,
+        amount: Number(amount) || 0,
         category: 'Loan/Debt',
-        dueDay: 1,
+        dueDay: parsedDueDay,
         note: '',
         remainingBalance: balance,
-        minimumPayment: payment,
+        minimumPayment: Number(minimumPayment) || undefined,
         interestRate: rate,
       },
       splitFrequency,
     );
-  }, [isLoan, splitFrequency, remainingBalance, minimumPayment, amount, interestRate]);
+  }, [
+    isLoan,
+    splitFrequency,
+    remainingBalance,
+    minimumPayment,
+    amount,
+    interestRate,
+    dueDay,
+  ]);
 
   const installmentPreview = useMemo(() => {
     if (!isLoan || !splitFrequency) {
@@ -454,11 +475,16 @@ const AddBillModal: React.FC<Props> = ({
               {splitFrequency && (
                 <Text style={styles.payoffEstimate}>
                   {splitComparison
-                    ? `Paying ${splitFrequency} instead of monthly pays this off ` +
-                      `${formatMonthsSaved(splitComparison.monthsSaved)}` +
-                      (splitComparison.interestSaved > 0
-                        ? ` and saves ~${formatCurrency(splitComparison.interestSaved)} in interest.`
-                        : '.')
+                    ? splitComparison.monthsSaved > 0
+                      ? `Paying ${splitFrequency} instead of monthly pays this off ` +
+                        `${formatMonthsSaved(splitComparison.monthsSaved)}` +
+                        (splitComparison.interestSaved > 0
+                          ? ` and saves ~${formatCurrency(splitComparison.interestSaved)} in interest.`
+                          : '.')
+                      : splitComparison.interestSaved > 0
+                        ? `Paying ${splitFrequency} instead of monthly keeps the same payoff time ` +
+                          `and saves ~${formatCurrency(splitComparison.interestSaved)} in interest.`
+                        : 'Splitting into smaller payments on this schedule has about the same payoff time as paying monthly.'
                     : 'Enter a remaining balance and payment amount to see projected savings.'}
                 </Text>
               )}

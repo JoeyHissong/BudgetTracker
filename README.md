@@ -14,7 +14,7 @@ Built with [React Native](https://reactnative.dev) and TypeScript.
 - **Multi-currency** — Choose the currency that matches your budget from the settings panel.
 - **Export & import your data** — Download everything as a JSON file from Settings, and restore it later (new device, reinstall, etc.) by importing that same file.
 - **Private by design** — Everything is stored locally on-device with AsyncStorage. No account, no server, no tracking.
-- **iOS & Android** — One React Native codebase running natively on both platforms.
+- **iOS** — A native iOS app built with React Native.
 
 ## Project structure
 
@@ -57,17 +57,11 @@ npm start
 
 With Metro running, open a new terminal window/pane from the root of the project, and use one of the following commands to build and run the app:
 
-### Android
-
-```sh
-npm run android
-```
-
 ### iOS
 
 For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
 
-The first time you set up the project, run the Ruby bundler to install CocoaPods itself:
+If CocoaPods is installed through the Ruby bundler, run this the first time you set up the project:
 
 ```sh
 bundle install
@@ -79,13 +73,15 @@ Then, and every time you update native dependencies, run:
 bundle exec pod install
 ```
 
+If CocoaPods is installed directly (for example `brew install cocoapods`), use `pod install` instead.
+
 For more information, see the [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
 
 ```sh
 npm run ios
 ```
 
-If everything is set up correctly, you should see the app running in the Android Emulator, iOS Simulator, or your connected device. You can also build it directly from Android Studio or Xcode.
+If everything is set up correctly, you should see the app running in the iOS Simulator or on your connected device. You can also build it directly from Xcode.
 
 ## Testing and linting
 
@@ -94,13 +90,23 @@ npm test     # run the Jest test suite
 npm run lint # run ESLint
 ```
 
+## Releasing to TestFlight
+
+Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `ios/BudgetTrail.xcodeproj/project.pbxproj` (and `version` in `package.json`), then run:
+
+```sh
+./scripts/release-ios.sh
+```
+
+This archives the Release build, strips the embedded React dSYM that App Store validation rejects, and uploads to App Store Connect. Processing in TestFlight usually takes 5-15 minutes.
+
 ## Backing up your data
 
-Since everything is stored locally with no account or cloud sync, Settings → Data lets you export a JSON snapshot of all your bills, pay schedule, and preferences, and import it back later (e.g. after reinstalling or switching devices). Importing fully replaces the data currently in the app. This feature uses [`@react-native-documents/picker`](https://react-native-documents.github.io/) for the native save/open dialogs and [`@dr.pogodin/react-native-fs`](https://github.com/birdofpreyru/react-native-fs) for reading/writing the file — both are native modules, so after pulling changes that touch them you'll need to reinstall CocoaPods (`bundle exec pod install`) and rebuild the Android app.
+Since everything is stored locally with no account or cloud sync, Settings → Data lets you export a JSON snapshot of all your bills, pay schedule, and preferences, and import it back later (e.g. after reinstalling or switching devices). Importing fully replaces the data currently in the app. This feature uses [`@react-native-documents/picker`](https://react-native-documents.github.io/) for the native save/open dialogs and [`@dr.pogodin/react-native-fs`](https://github.com/birdofpreyru/react-native-fs) for reading/writing the file — both are native modules, so after pulling changes that touch them you'll need to reinstall CocoaPods (`pod install`, or `bundle exec pod install` with bundler) and rebuild the app.
 
 ## Bill due reminders
 
-Settings → Reminders has a toggle for "Bill due today" notifications, plus a preset to pick what hour they fire (default 9 AM). Reminders are scheduled on-device for every bill a few months ahead using [`@notifee/react-native`](https://notifee.app) — there's no push service or backend involved. On Android 12+, exact-time delivery also depends on the system's "Alarms & reminders" permission; the app walks the user to that settings screen if it isn't granted. Like the backup feature above, Notifee is a native module, so a fresh clone needs `bundle exec pod install` and a rebuild before reminders work on a device.
+Settings → Reminders has a toggle for "Bill due today" notifications, plus a preset to pick what hour they fire (default 9 AM). Reminders are scheduled on-device for every bill a few months ahead using [`@notifee/react-native`](https://notifee.app) — there's no push service or backend involved. They're also refreshed whenever the app comes back to the foreground, so the schedule doesn't run dry if you don't open the app for a while. Like the backup feature above, Notifee is a native module, so a fresh clone needs `pod install` (or `bundle exec pod install` with bundler) and a rebuild before reminders work on a device.
 
 ## Privacy
 
