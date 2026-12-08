@@ -34,27 +34,23 @@ describe('scheduleBillReminders', () => {
     expect(mockNotifee.createTriggerNotification).toHaveBeenCalledTimes(6);
   });
 
-  it('merges installments that clamp onto the same day into one reminder', async () => {
-    // Weekly due the 5th: three installments clamp to the 1st, plus the
-    // 5th itself, so December has two reminders for this bill, not four.
+  it('spreads reminders for early-month due dates instead of merging them on the 1st', async () => {
     const bill = makeBill('a', { dueDay: 5, splitFrequency: 'weekly' });
     await scheduleBillReminders([bill], 9, NOW);
 
     const decemberCalls = mockNotifee.createTriggerNotification.mock.calls.filter(
       ([notification]) => notification.id.includes('-2026-11-'),
     );
-    expect(decemberCalls).toHaveLength(2);
-
-    const merged = decemberCalls.find(([, trigger]) =>
-      new Date(trigger.timestamp).getDate() === 1,
-    );
-    expect(merged?.[0].body).toBe('Bill a has 3 payments due today.');
+    const dueDates = decemberCalls
+      .map(([, trigger]) => new Date(trigger.timestamp).getDate())
+      .sort((a, b) => a - b);
+    expect(dueDates).toEqual([5, 12, 19, 26]);
   });
 
   it('caps the number of scheduled reminders at the platform limit', async () => {
-    // Each weekly bill due the 5th produces 2 reminders per month, so 20
-    // bills would ask for 120 over three months. iOS only keeps the
-    // soonest 64, so the plan must be capped.
+    // Each weekly bill produces 4 reminders per month, so 20 bills would
+    // ask for 240 over three months. iOS only keeps the soonest 64, so the
+    // plan must be capped.
     const bills = Array.from({ length: 20 }, (_, i) =>
       makeBill(`bill-${i}`, { dueDay: 5, splitFrequency: 'weekly' }),
     );

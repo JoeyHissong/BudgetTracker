@@ -197,16 +197,17 @@ describe('estimateSplitPayoff', () => {
     );
   });
 
-  it('applies every installment when several clamp onto the same day', () => {
-    // Weekly due the 5th: three installments clamp to the 1st. They must
-    // all reduce principal, not be dropped as "already paid today".
+  it('applies every installment on early-month split schedules', () => {
+    // Early-month due dates used to collapse several installments onto the
+    // 1st. They now spread across distinct dates, but all of them must
+    // still reduce principal.
     const dueFifth = atStart(10000, 75, 'weekly', 6, 5);
     const dueFirst = atStart(10000, 75, 'weekly', 6, 1);
 
     expect(dueFifth).not.toBeNull();
     expect(dueFirst).not.toBeNull();
-    // Paying most of the month's total on the 1st should never cost more
-    // interest than spreading it across the month.
+    // Spreading the same monthly total earlier in the month should never
+    // cost more interest than spreading it later.
     expect(dueFirst!.totalInterestRemaining).toBeLessThan(
       dueFifth!.totalInterestRemaining,
     );

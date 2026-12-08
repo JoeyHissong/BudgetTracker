@@ -1,4 +1,5 @@
 import { Bill } from '../../types';
+import { daysInMonth } from '../date';
 import { getBillInstallments } from '../installments';
 
 // January 2026 has 31 days.
@@ -71,15 +72,74 @@ describe('getBillInstallments', () => {
     expect(installments.reduce((sum, i) => sum + i.amount, 0)).toBe(100);
   });
 
-  it('clamps an early installment to the 1st when stepping back would go negative', () => {
-    // Due day 5, weekly: stepping back 7/14/21 days all go below day 1,
-    // so those installments clamp to day 1 instead of going negative.
+  it('starts on the due day and steps forward when stepping back would pass the 1st', () => {
     const bill: Bill = { ...baseBill, dueDay: 5, splitFrequency: 'weekly' };
     expect(getBillInstallments(bill, JAN_2026)).toEqual([
-      { index: 0, dueDay: 1, amount: 75 },
-      { index: 1, dueDay: 1, amount: 75 },
-      { index: 2, dueDay: 1, amount: 75 },
-      { index: 3, dueDay: 5, amount: 75 },
+      { index: 0, dueDay: 5, amount: 75 },
+      { index: 1, dueDay: 12, amount: 75 },
+      { index: 2, dueDay: 19, amount: 75 },
+      { index: 3, dueDay: 26, amount: 75 },
     ]);
+  });
+
+  it('spreads a weekly split across the month for a bill due on the 1st', () => {
+    const bill: Bill = { ...baseBill, dueDay: 1, splitFrequency: 'weekly' };
+    expect(getBillInstallments(bill, JAN_2026)).toEqual([
+      { index: 0, dueDay: 1, amount: 75 },
+      { index: 1, dueDay: 8, amount: 75 },
+      { index: 2, dueDay: 15, amount: 75 },
+      { index: 3, dueDay: 22, amount: 75 },
+    ]);
+  });
+
+  it('spreads a weekly split across the month for a bill due on the 3rd', () => {
+    const bill: Bill = { ...baseBill, dueDay: 3, splitFrequency: 'weekly' };
+    expect(getBillInstallments(bill, JAN_2026)).toEqual([
+      { index: 0, dueDay: 3, amount: 75 },
+      { index: 1, dueDay: 10, amount: 75 },
+      { index: 2, dueDay: 17, amount: 75 },
+      { index: 3, dueDay: 24, amount: 75 },
+    ]);
+  });
+
+  it('spreads a biweekly split forward for a bill due on the 3rd', () => {
+    const bill: Bill = { ...baseBill, dueDay: 3, splitFrequency: 'biweekly' };
+    expect(getBillInstallments(bill, JAN_2026)).toEqual([
+      { index: 0, dueDay: 3, amount: 150 },
+      { index: 1, dueDay: 17, amount: 150 },
+    ]);
+  });
+
+  it('uses distinct in-month dates when neither full cadence fits', () => {
+    // Weekly on the 14th cannot fit a full backward cadence (it would start
+    // on the -6th) or a full forward cadence (it would end on the 35th).
+    const bill: Bill = { ...baseBill, dueDay: 14, splitFrequency: 'weekly' };
+    expect(getBillInstallments(bill, JAN_2026)).toEqual([
+      { index: 0, dueDay: 1, amount: 75 },
+      { index: 1, dueDay: 5, amount: 75 },
+      { index: 2, dueDay: 10, amount: 75 },
+      { index: 3, dueDay: 14, amount: 75 },
+    ]);
+  });
+
+  it('keeps every split within the month on distinct, sorted days', () => {
+    for (const month of [JAN_2026, FEB_2026]) {
+      for (const splitFrequency of ['weekly', 'biweekly'] as const) {
+        for (let dueDay = 1; dueDay <= 31; dueDay++) {
+          const installments = getBillInstallments(
+            { ...baseBill, dueDay, splitFrequency },
+            month,
+          );
+          const dueDays = installments.map(installment => installment.dueDay);
+
+          expect(new Set(dueDays).size).toBe(dueDays.length);
+          expect(dueDays).toEqual([...dueDays].sort((a, b) => a - b));
+          for (const day of dueDays) {
+            expect(day).toBeGreaterThanOrEqual(1);
+            expect(day).toBeLessThanOrEqual(daysInMonth(month));
+          }
+        }
+      }
+    }
   });
 });
